@@ -2,8 +2,10 @@ import csv
 import glob
 import json
 import os
+import re
 import sys
 import tkinter as tk
+import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 
@@ -11,9 +13,6 @@ def app_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
     return os.path.dirname(os.path.abspath(__file__))
-
-
-import re
 
 
 def _handle_from_href(href: str) -> str:
@@ -65,10 +64,12 @@ def load_json(path: str):
 
 
 class FollowCheckerApp(tk.Tk):
+    BATCH_SIZE = 10
+
     def __init__(self):
         super().__init__()
         self.title("Instagram Follower Comparison")
-        self.geometry("720x540")
+        self.geometry("760x560")
 
         self.folder_var = tk.StringVar(value=app_dir())
         self.search_var = tk.StringVar()
@@ -79,9 +80,10 @@ class FollowCheckerApp(tk.Tk):
         self.fans: list[str] = []
         self.followers_count = 0
         self.following_count = 0
+        self.batch_offset = 0
 
         self._build_ui()
-        self.search_var.trace_add("write", lambda *_: self.refresh_list())
+        self.search_var.trace_add("write", lambda *_: self.reset_and_refresh())
         self.run_scan()
 
     def _build_ui(self):
@@ -102,15 +104,15 @@ class FollowCheckerApp(tk.Tk):
         filters.pack(fill="x")
         ttk.Radiobutton(
             filters, text="Don't follow back", variable=self.mode_var,
-            value="not_following_back", command=self.refresh_list
+            value="not_following_back", command=self.reset_and_refresh
         ).pack(side="left", padx=(0, 12))
         ttk.Radiobutton(
             filters, text="Mutuals", variable=self.mode_var,
-            value="mutuals", command=self.refresh_list
+            value="mutuals", command=self.reset_and_refresh
         ).pack(side="left", padx=(0, 12))
         ttk.Radiobutton(
             filters, text="Fans (you don't follow)", variable=self.mode_var,
-            value="fans", command=self.refresh_list
+            value="fans", command=self.reset_and_refresh
         ).pack(side="left", padx=(0, 12))
 
         ttk.Label(filters, text="Filter:").pack(side="left", padx=(12, 4))
@@ -122,13 +124,24 @@ class FollowCheckerApp(tk.Tk):
         scrollbar = ttk.Scrollbar(list_frame)
         scrollbar.pack(side="right", fill="y")
 
-        self.listbox = tk.Listbox(list_frame, yscrollcommand=scrollbar.set, selectmode="extended", font=("Consolas", 10))
+        self.listbox = tk.Listbox(
+            list_frame, yscrollcommand=scrollbar.set,
+            selectmode="extended", font=("Consolas", 10)
+        )
         self.listbox.pack(side="left", fill="both", expand=True)
         scrollbar.config(command=self.listbox.yview)
 
+        # Double-click or press Enter to open selected profile(s)
+        self.listbox.bind("<Double-Button-1>", lambda _e: self.open_selected())
+        self.listbox.bind("<Return>", lambda _e: self.open_selected())
+
         bottom = ttk.Frame(self, padding=(10, 0, 10, 10))
         bottom.pack(fill="x")
-        ttk.Button(bottom, text="Copy Visible", command=self.copy_visible).pack(side="left", padx=(0, 8))
+        ttk.Button(bottom, text="Open Selected", command=self.open_selected).pack(side="left", padx=(0, 6))
+        self.batch_btn = ttk.Button(bottom, text=f"Open Next {self.BATCH_SIZE}", command=self.open_next_batch)
+        self.batch_btn.pack(side="left", padx=(0, 6))
+        ttk.Button(bottom, text="Reset Batch", command=self.reset_batch).pack(side="left", padx=(0, 12))
+        ttk.Button(bottom, text="Copy Visible", command=self.copy_visible).pack(side="left", padx=(0, 6))
         ttk.Button(bottom, text="Export CSV", command=self.export_csv).pack(side="left")
         self.count_lbl = ttk.Label(bottom, text="")
         self.count_lbl.pack(side="right")
@@ -179,7 +192,7 @@ class FollowCheckerApp(tk.Tk):
                 f"Don't follow back: {len(self.not_back)}"
             )
         )
-        self.refresh_list()
+        self.reset_and_refresh()
 
     def current_items(self) -> list[str]:
         mode = self.mode_var.get()
@@ -195,12 +208,65 @@ class FollowCheckerApp(tk.Tk):
             return base
         return [u for u in base if q in u]
 
+    def reset_and_refresh(self):
+        self.batch_offset = 0
+        self.refresh_list()
+
+    def reset_batch(self):
+        self.batch_offset = 0
+        self._update_count_label(len(self.current_items()))
+
     def refresh_list(self):
         items = self.current_items()
         self.listbox.delete(0, tk.END)
         for u in items:
             self.listbox.insert(tk.END, u)
-        self.count_lbl.config(text=f"Showing: {len(items)}")
+        self._update_count_label(len(items))
+
+    def _update_count_label(self, total: int):
+        if self.batch_offset > 0:
+            self.count_lbl.config(text=f"Showing: {total}  (Batch pos: {self.batch_offset}/{total})")
+        else:
+            self.count_lbl.config(text=f"Showing: {total}")
+
+    def _open_profiles(self, usernames: list[str]):
+        for u in usernames:
+            webbrowser.open_new_tab(f"https://www.instagram.com/{u}/")
+
+    def open_selected(self):
+        idxs = self.listbox.curselection()
+        if not idxs:
+            return
+        usernames = [self.listbox.get(i) for i in idxs]
+        if len(usernames) > 15:
+            ok = messagebox.askyesno(
+                "Open Many Tabs",
+                f"Open {len(usernames)} Instagram tabs in your browser?"
+            )
+            if not ok:
+                return
+        self._open_profiles(usernames)
+
+    def open_next_batch(self):
+        items = self.current_items()
+        if not items:
+            return
+        if self.batch_offset >= len(items):
+            messagebox.showinfo("Done", "You've reached the end of the list. Click 'Reset Batch' to start over.")
+            return
+
+        start = self.batch_offset
+        end = min(start + self.BATCH_SIZE, len(items))
+        batch = items[start:end]
+
+        self.listbox.selection_clear(0, tk.END)
+        for i in range(start, end):
+            self.listbox.selection_set(i)
+        self.listbox.see(start)
+
+        self._open_profiles(batch)
+        self.batch_offset = end
+        self._update_count_label(len(items))
 
     def copy_visible(self):
         items = self.current_items()
