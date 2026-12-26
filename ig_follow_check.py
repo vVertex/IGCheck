@@ -9,6 +9,34 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 
+THEMES = {
+    "dark": {
+        "bg": "#121212",
+        "surface": "#1e1e1e",
+        "surface_alt": "#2a2a2a",
+        "fg": "#e6e6e6",
+        "muted": "#a0a0a0",
+        "border": "#333333",
+        "accent": "#3b82f6",
+        "accent_hover": "#2563eb",
+        "select_bg": "#2563eb",
+        "select_fg": "#ffffff",
+    },
+    "light": {
+        "bg": "#f3f4f6",
+        "surface": "#ffffff",
+        "surface_alt": "#e5e7eb",
+        "fg": "#111827",
+        "muted": "#4b5563",
+        "border": "#d1d5db",
+        "accent": "#2563eb",
+        "accent_hover": "#1d4ed8",
+        "select_bg": "#2563eb",
+        "select_fg": "#ffffff",
+    },
+}
+
+
 def app_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
@@ -69,7 +97,11 @@ class FollowCheckerApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Instagram Follower Comparison")
-        self.geometry("760x560")
+        self.geometry("780x560")
+
+        self.theme_name = "dark"
+        self.style = ttk.Style(self)
+        self.style.theme_use("clam")
 
         self.folder_var = tk.StringVar(value=app_dir())
         self.search_var = tk.StringVar()
@@ -83,6 +115,7 @@ class FollowCheckerApp(tk.Tk):
         self.batch_offset = 0
 
         self._build_ui()
+        self.apply_theme()
         self.search_var.trace_add("write", lambda *_: self.reset_and_refresh())
         self.run_scan()
 
@@ -93,7 +126,9 @@ class FollowCheckerApp(tk.Tk):
         ttk.Label(top, text="Export Folder:").pack(side="left")
         ttk.Entry(top, textvariable=self.folder_var).pack(side="left", fill="x", expand=True, padx=6)
         ttk.Button(top, text="Browse...", command=self.pick_folder).pack(side="left", padx=(0, 6))
-        ttk.Button(top, text="Compare", command=self.run_scan).pack(side="left")
+        ttk.Button(top, text="Compare", command=self.run_scan).pack(side="left", padx=(0, 6))
+        self.theme_btn = ttk.Button(top, text="Light Mode", command=self.toggle_theme)
+        self.theme_btn.pack(side="left")
 
         summary = ttk.Frame(self, padding=(10, 0, 10, 6))
         summary.pack(fill="x")
@@ -125,8 +160,13 @@ class FollowCheckerApp(tk.Tk):
         scrollbar.pack(side="right", fill="y")
 
         self.listbox = tk.Listbox(
-            list_frame, yscrollcommand=scrollbar.set,
-            selectmode="extended", font=("Consolas", 10)
+            list_frame,
+            yscrollcommand=scrollbar.set,
+            selectmode="extended",
+            font=("Consolas", 10),
+            borderwidth=1,
+            relief="solid",
+            highlightthickness=0,
         )
         self.listbox.pack(side="left", fill="both", expand=True)
         scrollbar.config(command=self.listbox.yview)
@@ -145,6 +185,72 @@ class FollowCheckerApp(tk.Tk):
         ttk.Button(bottom, text="Export CSV", command=self.export_csv).pack(side="left")
         self.count_lbl = ttk.Label(bottom, text="")
         self.count_lbl.pack(side="right")
+
+    def toggle_theme(self):
+        self.theme_name = "light" if self.theme_name == "dark" else "dark"
+        self.theme_btn.config(text="Light Mode" if self.theme_name == "dark" else "Dark Mode")
+        self.apply_theme()
+
+    def apply_theme(self):
+        t = THEMES[self.theme_name]
+        self.configure(bg=t["bg"])
+
+        self.style.configure(".", background=t["bg"], foreground=t["fg"])
+        self.style.configure("TFrame", background=t["bg"])
+        self.style.configure("TLabel", background=t["bg"], foreground=t["fg"])
+        self.style.configure(
+            "TButton",
+            background=t["surface_alt"],
+            foreground=t["fg"],
+            bordercolor=t["border"],
+            padding=(8, 4),
+        )
+        self.style.map(
+            "TButton",
+            background=[("active", t["accent"]), ("pressed", t["accent_hover"])],
+            foreground=[("active", "#ffffff"), ("pressed", "#ffffff")],
+        )
+        self.style.configure(
+            "TEntry",
+            fieldbackground=t["surface"],
+            foreground=t["fg"],
+            insertcolor=t["fg"],
+            bordercolor=t["border"],
+            lightcolor=t["border"],
+            darkcolor=t["border"],
+        )
+        self.style.configure(
+            "TRadiobutton",
+            background=t["bg"],
+            foreground=t["fg"],
+            indicatorbackground=t["surface"],
+            indicatorforeground=t["accent"],
+        )
+        self.style.map(
+            "TRadiobutton",
+            background=[("active", t["bg"])],
+            foreground=[("active", t["fg"])],
+            indicatorbackground=[("selected", t["accent"])],
+        )
+        self.style.configure(
+            "Vertical.TScrollbar",
+            background=t["surface_alt"],
+            troughcolor=t["surface"],
+            bordercolor=t["border"],
+            arrowcolor=t["fg"],
+        )
+        self.style.map(
+            "Vertical.TScrollbar",
+            background=[("active", t["muted"])],
+        )
+
+        self.listbox.configure(
+            bg=t["surface"],
+            fg=t["fg"],
+            selectbackground=t["select_bg"],
+            selectforeground=t["select_fg"],
+            highlightbackground=t["border"],
+        )
 
     def pick_folder(self):
         chosen = filedialog.askdirectory(initialdir=self.folder_var.get() or app_dir())
