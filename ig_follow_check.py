@@ -13,21 +13,41 @@ def app_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
+import re
+
+
+def _handle_from_href(href: str) -> str:
+    href = href.strip().rstrip("/")
+    match = re.search(r"instagram\.com/(?:_u/)?([^/?#]+)$", href, re.IGNORECASE)
+    return match.group(1).lower() if match else ""
+
+
 def extract_usernames(node) -> set[str]:
     found: set[str] = set()
 
     def walk(obj):
         if isinstance(obj, dict):
-            title = obj.get("title")
             sld = obj.get("string_list_data")
+            matched_in_sld = False
             if isinstance(sld, list) and sld:
                 for entry in sld:
-                    if isinstance(entry, dict):
-                        val = entry.get("value")
-                        if isinstance(val, str) and val.strip():
-                            found.add(val.strip().lower())
-                        elif isinstance(title, str) and title.strip():
-                            found.add(title.strip().lower())
+                    if not isinstance(entry, dict):
+                        continue
+                    val = entry.get("value")
+                    href = entry.get("href")
+                    if isinstance(val, str) and val.strip():
+                        found.add(val.strip().lower())
+                        matched_in_sld = True
+                    elif isinstance(href, str) and href.strip():
+                        handle = _handle_from_href(href)
+                        if handle:
+                            found.add(handle)
+                            matched_in_sld = True
+
+            title = obj.get("title")
+            if not matched_in_sld and isinstance(title, str) and title.strip():
+                found.add(title.strip().lower())
+
             for k, v in obj.items():
                 if k != "string_list_data":
                     walk(v)
